@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QR Code Generator – Range + Count + Step</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <style>
+    :root { --bg:#0b1020; --card:#121a33; --ink:#e6ecff; --ink-dim:#b7c2e9; --accent:#8aa5ff; --line:#22305c; }
+    *{box-sizing:border-box} html,body{height:100%}
+    body{margin:0;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,"Helvetica Neue",Arial;color:var(--ink);background:radial-gradient(1200px 700px at 80% -10%,#1b2550,var(--bg))}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+    h1{font-weight:800;letter-spacing:.2px;font-size:1.5rem;margin:0}
+    p.sub{color:var(--ink-dim);margin:6px 0 0;font-size:.95rem}
+    form{background:linear-gradient(180deg,#0f1630,#0d142b 30%,#0c1227 100%);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+    .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+    label{display:grid;gap:6px;font-weight:600;color:var(--ink-dim)}
+    input[type="number"],input[type="text"],select{appearance:none;width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#0f1630;color:var(--ink);outline:none;transition:border-color .15s,box-shadow .15s}
+    input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(138,165,255,.25)}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+    button,.btn{cursor:pointer;border:1px solid var(--line);background:#10183b;color:var(--ink);padding:10px 14px;border-radius:12px;font-weight:700;letter-spacing:.2px;transition:transform .05s,background .2s,border-color .2s;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+    button:hover,.btn:hover{background:#14215a;border-color:#2a3e88}
+    button:active,.btn:active{transform:translateY(1px)}
+    button[disabled]{opacity:.6;cursor:not-allowed}
+    .controls{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;align-items:end}
+    .controls .inline{display:grid;gap:6px}
+    .tip{margin-top:8px;color:var(--ink-dim);font-size:.92rem}
+    #notice{margin-top:10px;color:#ffd479;min-height:1.2em}
+    .grid{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+    .qr-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;display:grid;gap:10px;align-content:start}
+    .qr-card img{width:100%;height:auto;display:block;border-radius:12px;background:white}
+    .label{font-weight:700;letter-spacing:.2px;text-align:center}
+    footer{opacity:.7;margin:22px 6px 0;font-size:.85rem;color:var(--ink-dim)}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>QR Code Generator – Range + Count + Step</h1>
+        <p class="sub">Pick a type, then Download. If your browser asks, click “Allow multiple downloads”.</p>
+      </div>
+    </header>
+
+    <form id="qrForm" novalidate>
+      <div class="row">
+        <label>How many QR codes?
+          <input type="number" id="count" min="1" placeholder="e.g., 10" required>
+        </label>
+        <label>Start of code range
+          <input type="number" id="start" placeholder="e.g., 1001" required>
+        </label>
+        <label>End of code range (auto-fills)
+          <input type="number" id="end" placeholder="auto" inputmode="numeric">
+        </label>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <label>Step increment (≥ 1)
+          <input type="number" id="step" min="1" step="1" value="1" required>
+        </label>
+        <label>Optional prefix (added before each number)
+          <input type="text" id="prefix" placeholder="e.g., ID-">
+        </label>
+        <label>QR size (pixels)
+          <input type="number" id="size" min="96" max="1024" step="1" value="256">
+        </label>
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="go">Generate</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+
+      <div class="controls" id="globalControls">
+        <div class="inline">
+          <label>Download type
+            <select id="dlType">
+              <option value="png-qr">PNG (QR only)</option>
+              <option value="jpg-qr">JPG (QR only)</option>
+              <option value="png-label">PNG + label</option>
+              <option value="jpg-label">JPG + label</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" id="downloadBtn" disabled>Download</button>
+      </div>
+
+      <div class="tip">Tip: <em>end = start + (count − 1) × step</em>. Changing <em>end</em> recalculates <em>count</em>.</div>
+      <div id="notice" aria-live="polite"></div>
+    </form>
+
+    <section id="results" class="grid" aria-live="polite"></section>
+
+    <footer>
+      Uses the <code>qrcode</code> JS library when available; otherwise falls back to a CORS-friendly image API.
+    </footer>
+  </div>
+
+  <!-- QR library (optional; page will fall back if it doesn't load) -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+
+  <script>
+    (function () {
+      const form = document.getElementById('qrForm');
+      const countInput = document.getElementById('count');
+      const startInput = document.getElementById('start');
+      const endInput = document.getElementById('end');
+      const stepInput = document.getElementById('step');
+      const prefixInput = document.getElementById('prefix');
+      const sizeInput = document.getElementById('size');
+      const results = document.getElementById('results');
+      const notice = document.getElementById('notice');
+      const clearBtn = document.getElementById('clear');
+      const dlType = document.getElementById('dlType');
+      const downloadBtn = document.getElementById('downloadBtn');
+
+      let syncing = false;
+      let items = []; // { text, size, mode: 'lib'|'api', srcPng: string }
+
+      function clampStep(v) { return Math.max(1, Math.floor(Number(v) || 1)); }
+
+      function updateEndFromCount() {
+        if (syncing) return;
+        const start = parseInt(startInput.value, 10);
+        const cnt = parseInt(countInput.value, 10);
+        const step = clampStep(stepInput.value);
+        if (Number.isFinite(start) && Number.isFinite(cnt) && cnt > 0) {
+          syncing = true;
+          endInput.value = start + (cnt - 1) * step;
+          syncing = false;
+        }
+      }
+
+      function updateCountFromRange() {
+        if (syncing) return;
+        const start = parseInt(startInput.value, 10);
+        const end = parseInt(endInput.value, 10);
+        const step = clampStep(stepInput.value);
+        if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+          const cnt = Math.floor((end - start) / step) + 1;
+          if (cnt > 0) { syncing = true; countInput.value = cnt; syncing = false; }
+        }
+      }
+
+      startInput.addEventListener('input', () => { updateCountFromRange(); updateEndFromCount(); });
+      endInput.addEventListener('input', updateCountFromRange);
+      countInput.addEventListener('input', updateEndFromCount);
+      stepInput.addEventListener('input', () => { stepInput.value = clampStep(stepInput.value); updateEndFromCount(); });
+
+      clearBtn.addEventListener('click', () => { results.innerHTML = ''; notice.textContent = ''; items = []; downloadBtn.disabled = true; });
+
+      // --- Helpers ---
+      async function ensureQRCodeLib() {
+        if (window.QRCode && QRCode.toDataURL) return true;
+        try { await loadScript('https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js'); } catch (e) {}
+        return !!(window.QRCode && QRCode.toDataURL);
+      }
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src; s.async = true; s.onload = resolve; s.onerror = () => reject(new Error('Failed to load '+src));
+          document.head.appendChild(s);
+        });
+      }
+
+      function downloadBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+      function dataUrlToBlob(dataUrl) {
+        const [header, data] = dataUrl.split(',');
+        const isBase64 = /;base64$/i.test(header);
+        const byteString = isBase64 ? atob(data) : decodeURIComponent(data);
+        const mime = header.match(/data:(.*?);/)[1];
+        const ab = new ArrayBuffer(byteString.length); const ia = new Uint8Array(ab);
+        for (let i=0;i<byteString.length;i++) ia[i] = byteString.charCodeAt(i);
+        return new Blob([ab], { type: mime });
+      }
+      async function fetchBlob(url) {
+        const r = await fetch(url, { mode: 'cors' });
+        if (!r.ok) throw new Error('Fetch failed: '+r.status);
+        return await r.blob();
+      }
+      function loadImageFromUrl(src) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = async () => {
+            try {
+              const resp = await fetch(src, { mode: 'cors' });
+              const blob = await resp.blob();
+              const objUrl = URL.createObjectURL(blob);
+              const img2 = new Image();
+              img2.onload = () => { URL.revokeObjectURL(objUrl); resolve(img2); };
+              img2.onerror = reject;
+              img2.src = objUrl;
+            } catch (e) { reject(e); }
+          };
+          img.src = src;
+        });
+      }
+      async function composeWithLabel(qrSrc, size, labelText) {
+        const margin = Math.max(12, Math.floor(size * 0.06));
+        const labelHeight = Math.max(28, Math.floor(size * 0.22));
+        const width = size + margin * 2;
+        const height = margin + size + Math.floor(labelHeight) + margin;
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,width,height);
+        const img = await loadImageFromUrl(qrSrc);
+        const x = (width - size) / 2; const y = margin;
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(img, x, y, size, size);
+
+        ctx.fillStyle = '#000000';
+        let fontSize = Math.floor(labelHeight * 0.6);
+        ctx.font = `bold ${fontSize}px system-ui,-apple-system,Segoe UI,Roboto,Arial`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const maxTextWidth = width - margin * 2;
+        while (ctx.measureText(labelText).width > maxTextWidth && fontSize > 10) {
+          fontSize -= 1; ctx.font = `bold ${fontSize}px system-ui,-apple-system,Segoe UI,Roboto,Arial`;
+        }
+        const textY = y + size + Math.floor(labelHeight / 2);
+        ctx.fillText(labelText, width / 2, textY);
+
+        return { png: canvas.toDataURL('image/png'), jpg: canvas.toDataURL('image/jpeg', 0.92) };
+      }
+      async function pngSourceToJpg(src, size) {
+        const canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,size,size);
+        const img = await loadImageFromUrl(src);
+        ctx.drawImage(img, 0, 0, size, size);
+        return canvas.toDataURL('image/jpeg', 0.92);
+      }
+      function safeFileName(name) {
+        return String(name).replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim();
+      }
+
+      // Generate previews + data sources
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        notice.textContent = '';
+        results.innerHTML = '';
+        items = [];
+        downloadBtn.disabled = true;
+
+        const start = parseInt(startInput.value, 10);
+        const cnt = parseInt(countInput.value, 10);
+        const step = clampStep(stepInput.value);
+        const size = parseInt(sizeInput.value, 10) || 256;
+        const prefix = (prefixInput.value || '').toString();
+
+        if (!Number.isFinite(start) || !Number.isFinite(cnt) || cnt < 1) {
+          notice.textContent = 'Please enter a valid start and count (both numbers, count ≥ 1).';
+          return;
+        }
+        if (step < 1) {
+          notice.textContent = 'Step must be ≥ 1.';
+          return;
+        }
+        if (size < 96 || size > 1024) {
+          notice.textContent = 'QR size must be between 96 and 1024 pixels.';
+          return;
+        }
+
+        const libOK = await ensureQRCodeLib();
+        if (!libOK) notice.textContent = 'Local QR library unavailable. Falling back to an online image service.';
+
+        const values = Array.from({ length: cnt }, (_, i) => start + i * step);
+        try {
+          for (const val of values) {
+            const text = `${prefix}${val}`;
+            const card = document.createElement('div'); card.className = 'qr-card';
+            const img = document.createElement('img'); img.alt = `QR for ${text}`; img.loading = 'lazy';
+            const label = document.createElement('div'); label.className = 'label'; label.textContent = text;
+
+            if (libOK) {
+              const dataUrl = await QRCode.toDataURL(text, { width: size, margin: 2, errorCorrectionLevel: 'M' });
+              img.src = dataUrl;
+              items.push({ text, size, mode: 'lib', srcPng: dataUrl });
+            } else {
+              const url = `https://quickchart.io/qr?text=${encodeURIComponent(text)}&size=${size}&margin=2&ecLevel=M&format=png`;
+              img.src = url;
+              items.push({ text, size, mode: 'api', srcPng: url });
+            }
+
+            card.append(img, label);
+            results.appendChild(card);
+          }
+          if (items.length) downloadBtn.disabled = false;
+        } catch (err) {
+          console.error(err);
+          notice.textContent = 'There was an unexpected error while generating QR codes.';
+        }
+      });
+
+      // Download each file individually, based on selected type
+      downloadBtn.addEventListener('click', async () => {
+        if (!items.length) return;
+        const choice = dlType.value; // png-qr | jpg-qr | png-label | jpg-label
+
+        downloadBtn.disabled = true;
+        const original = downloadBtn.textContent;
+        try {
+          let i = 0;
+          for (const item of items) {
+            i++; downloadBtn.textContent = `Downloading ${i}/${items.length}…`;
+            const file = await buildFileForItem(item, choice);
+            if (file) downloadBlob(file.blob, file.name);
+            await new Promise(r => setTimeout(r, 150));
+          }
+          if (items.length > 1) {
+            notice.textContent = 'If prompted by the browser, click “Allow multiple downloads”.';
+          }
+        } catch (e) {
+          console.error(e);
+          notice.textContent = 'Error preparing downloads.';
+        } finally {
+          downloadBtn.disabled = false;
+          downloadBtn.textContent = original;
+        }
+      });
+
+      async function buildFileForItem(item, choice) {
+        const { text, size, mode, srcPng } = item;
+        try {
+          if (choice === 'png-qr') {
+            if (mode === 'lib') return { name: `${safeFileName(text)}.png`, blob: dataUrlToBlob(srcPng) };
+            const blob = await fetchBlob(srcPng); return { name: `${safeFileName(text)}.png`, blob };
+          }
+          if (choice === 'jpg-qr') {
+            const jpgDataUrl = await pngSourceToJpg(srcPng, size);
+            return { name: `${safeFileName(text)}.jpg`, blob: dataUrlToBlob(jpgDataUrl) };
+          }
+          if (choice === 'png-label') {
+            const out = await composeWithLabel(srcPng, size, text);
+            return { name: `${safeFileName(text)}.png`, blob: dataUrlToBlob(out.png) };
+          }
+          if (choice === 'jpg-label') {
+            const out = await composeWithLabel(srcPng, size, text);
+            return { name: `${safeFileName(text)}.jpg`, blob: dataUrlToBlob(out.jpg) };
+          }
+        } catch (e) {
+          console.error('buildFileForItem failed for', text, e);
+          notice.textContent = `Failed to build ${text}.`;
+          return null;
+        }
+      }
+    })();
+  </script>
+</body>
+</html>
